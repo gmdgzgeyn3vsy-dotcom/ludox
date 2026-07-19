@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ludox - Multiplayer Ludo Game</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="app"></div>
+
+    <!-- Screen: Username Entry -->
+    <section id="screen-username" class="screen active">
+        <div class="container">
+            <div class="card center-card">
+                <h1 class="logo">🎲 Ludox</h1>
+                <p class="subtitle">Multiplayer Ludo Game</p>
+                <form id="username-form">
+                    <div class="form-group">
+                        <label for="username-input">Enter your name</label>
+                        <input
+                            type="text"
+                            id="username-input"
+                            placeholder="SwiftTiger42"
+                            maxlength="16"
+                            required
+                        />
+                    </div>
+                    <button type="button" id="suggest-username-btn" class="btn-secondary">Suggest</button>
+                    <button type="submit" class="btn-primary">Continue</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Main Menu (Create/Join) -->
+    <section id="screen-menu" class="screen">
+        <div class="container">
+            <div class="card center-card">
+                <h1 class="logo">🎲 Ludox</h1>
+                <p class="subtitle">Welcome, <span id="menu-username">Player</span></p>
+                <div class="button-group">
+                    <button id="btn-create-room" class="btn-primary">Create Room</button>
+                    <button id="btn-join-room" class="btn-secondary">Join Room</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Create Room (Mode Selection) -->
+    <section id="screen-create-room" class="screen">
+        <div class="container">
+            <div class="card center-card">
+                <h1>Create a Game</h1>
+                <p class="subtitle">Select game mode</p>
+                <div class="button-group">
+                    <button class="btn-mode" data-mode="2p">
+                        <div class="mode-icon">👥</div>
+                        <div class="mode-title">2 Players</div>
+                        <div class="mode-desc">One-on-one</div>
+                    </button>
+                    <button class="btn-mode" data-mode="4p_discrete">
+                        <div class="mode-icon">👫</div>
+                        <div class="mode-title">4 Players</div>
+                        <div class="mode-desc">Free-for-all</div>
+                    </button>
+                    <button class="btn-mode" data-mode="4p_team">
+                        <div class="mode-icon">🤝</div>
+                        <div class="mode-title">4 Players</div>
+                        <div class="mode-desc">Teams</div>
+                    </button>
+                </div>
+                <button id="btn-create-back" class="btn-secondary" style="margin-top: 20px;">Back</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Join Room -->
+    <section id="screen-join-room" class="screen">
+        <div class="container">
+            <div class="card center-card">
+                <h1>Join a Game</h1>
+                <form id="join-room-form">
+                    <div class="form-group">
+                        <label for="join-pin-input">Enter Room PIN</label>
+                        <input
+                            type="text"
+                            id="join-pin-input"
+                            placeholder="123456"
+                            maxlength="6"
+                            required
+                        />
+                    </div>
+                    <button type="submit" class="btn-primary">Join Game</button>
+                </form>
+                <button id="btn-join-back" class="btn-secondary" style="margin-top: 20px;">Back</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Lobby / Waiting Room -->
+    <section id="screen-lobby" class="screen">
+        <div class="container lobby-container">
+            <div class="lobby-header">
+                <h1>Waiting for Players</h1>
+                <div class="room-pin-display">
+                    <span class="label">Room PIN:</span>
+                    <span class="pin" id="lobby-pin">123456</span>
+                    <button class="btn-copy" id="btn-copy-pin">📋 Copy</button>
+                </div>
+            </div>
+            <div class="lobby-content">
+                <div class="players-list">
+                    <h2>Players</h2>
+                    <div id="players-grid" class="players-grid">
+                        <!-- Players will be inserted here -->
+                    </div>
+                </div>
+                <div class="lobby-actions">
+                    <div id="invite-section" style="margin-bottom: 20px;">
+                        <label for="invite-input">Invite by username:</label>
+                        <div style="display: flex; gap: 10px;">
+                            <input
+                                type="text"
+                                id="invite-input"
+                                placeholder="Enter username"
+                                style="flex: 1;"
+                            />
+                            <button id="btn-send-invite" class="btn-secondary">Send</button>
+                        </div>
+                    </div>
+                    <button id="btn-start-game" class="btn-primary" disabled>Start Game</button>
+                    <button id="btn-leave-room" class="btn-secondary">Leave Room</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Game Board -->
+    <section id="screen-game" class="screen">
+        <div class="game-container">
+            <div class="game-header">
+                <div class="turn-indicator" id="turn-indicator">Waiting for turn...</div>
+                <button id="btn-mute" class="btn-mute">🔊</button>
+            </div>
+            <div class="game-board">
+                <canvas id="board-canvas"></canvas>
+            </div>
+            <div class="game-panel">
+                <div id="dice-display" class="dice-display">
+                    <button id="btn-roll-dice" class="btn-roll">Roll Dice 🎲</button>
+                    <div id="dice-value" class="dice-value"></div>
+                </div>
+                <div id="legal-moves" class="legal-moves">
+                    <!-- Token buttons will be inserted here -->
+                </div>
+                <div class="game-log" id="game-log">
+                    <!-- Game log will be inserted here -->
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Screen: Game Over -->
+    <section id="screen-gameover" class="screen">
+        <div class="container">
+            <div class="card center-card">
+                <h1 id="gameover-title">🎉 You Won!</h1>
+                <p id="gameover-message" class="subtitle">Congratulations!</p>
+                <div class="button-group">
+                    <button id="btn-play-again" class="btn-primary">Play Again</button>
+                    <button id="btn-main-menu" class="btn-secondary">Main Menu</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script src="app.js"></script>
+</body>
+</html>
