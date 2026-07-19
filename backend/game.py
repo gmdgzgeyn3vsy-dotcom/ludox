@@ -41,7 +41,7 @@ class Token:
     """Represents a single token on the board."""
     id: int  # 0-3
     state: TokenState = TokenState.BASE
-    position: int = 0  # 0-51 for outer track, 0-5 for home stretch, -1 for base
+    position: int = 0  # 0-51 for outer track, 52-57 for home stretch, 58 for home
 
     def to_dict(self):
         return {
@@ -125,6 +125,7 @@ class LudoGame:
     # Board layout
     OUTER_TRACK_LENGTH = 52
     HOME_STRETCH_LENGTH = 6
+    HOME_POSITION = 58  # Final home cell
     TOKENS_PER_PLAYER = 4
 
     # Safe squares (cannot be captured)
@@ -144,7 +145,7 @@ class LudoGame:
         PlayerColor.BLUE: 39,
     }
 
-    # Home stretch entry positions
+    # Home entry positions (when moving to home stretch)
     HOME_ENTRY_POSITION = {
         PlayerColor.RED: 0,
         PlayerColor.GREEN: 13,
@@ -198,8 +199,8 @@ class LudoGame:
         # Token is active — check if it can reach home or stay on board
         if token.state == TokenState.ACTIVE:
             new_position = token.position + dice_value
-            # Check if move would go beyond home stretch
-            if new_position > self.OUTER_TRACK_LENGTH + self.HOME_STRETCH_LENGTH - 1:
+            # Check if move would go beyond home
+            if new_position > self.HOME_POSITION:
                 return False
             return True
 
@@ -226,7 +227,8 @@ class LudoGame:
         if token.state == TokenState.BASE and dice_value == 6:
             token.state = TokenState.ACTIVE
             token.position = self.COLOR_START_POSITION[player.color]
-            # Continue with remaining movement if dice > 6 (but it's always 6 here)
+            # After leaving base, consecutive_sixes will be incremented but NOT reset
+            # (This is correct: only 3 consecutive 6s cause forfeit, not leaving base)
             return True
 
         # Move active token
@@ -234,10 +236,15 @@ class LudoGame:
             old_position = token.position
             new_position = old_position + dice_value
 
-            # Check if token reaches or exceeds home
-            if new_position >= self.OUTER_TRACK_LENGTH + self.HOME_STRETCH_LENGTH:
+            # Check if token reaches home
+            if new_position > self.HOME_POSITION:
+                # Overshoot: cannot move
+                return False
+            
+            if new_position == self.HOME_POSITION:
+                # Exact landing on home
                 token.state = TokenState.HOME
-                token.position = self.HOME_STRETCH_LENGTH - 1
+                token.position = self.HOME_POSITION
                 return True
 
             token.position = new_position
@@ -251,6 +258,7 @@ class LudoGame:
     def _handle_captures(self, room: Room, moving_player: Player, moving_token: Token):
         """
         Check if the moving token lands on an opponent's token and capture it.
+        Respects block rule: 2+ same-color tokens on same square cannot be captured.
         """
         landing_position = moving_token.position
 
@@ -268,12 +276,21 @@ class LudoGame:
                 if moving_player.team and opponent.team == moving_player.team:
                     continue
 
-            for opponent_token in opponent.tokens:
-                if (opponent_token.state == TokenState.ACTIVE and
-                    opponent_token.position == landing_position):
-                    # Capture: send opponent token back to base
-                    opponent_token.state = TokenState.BASE
-                    opponent_token.position = 0
+            # Count opponent's active tokens at landing position
+            tokens_at_position = [
+                t for t in opponent.tokens
+                if t.state == TokenState.ACTIVE and t.position == landing_position
+            ]
+
+            # Block rule: 2+ tokens cannot be captured
+            if len(tokens_at_position) >= 2:
+                continue
+
+            # Capture single token
+            if len(tokens_at_position) == 1:
+                token_to_capture = tokens_at_position[0]
+                token_to_capture.state = TokenState.BASE
+                token_to_capture.position = 0
 
     def next_turn(self, room: Room) -> None:
         """
