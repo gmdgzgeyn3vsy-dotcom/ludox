@@ -9,7 +9,7 @@ Handles:
 
 import secrets
 from typing import Optional, Dict
-from backend.game import Room, GameMode, Player, PlayerColor
+from backend.game import Room, GameMode, Player, PlayerColor, GameStatus
 
 
 # Global state
@@ -105,7 +105,7 @@ def create_room(mode: GameMode, host_id: str) -> Room:
         host_id=host_id,
         players=[],
         turn_order=[],
-        status="waiting"
+        status=GameStatus.WAITING  # FIX #5: Use enum instead of string
     )
     ROOMS[pin] = room
     return room
@@ -131,6 +131,11 @@ def add_player_to_room(room: Room, player_id: str, username: str, color: PlayerC
     Returns:
         Player object
     """
+    # FIX #11: Check if player is already in room
+    for existing_player in room.players:
+        if existing_player.id == player_id:
+            return existing_player
+    
     player = Player(
         id=player_id,
         username=username,
@@ -158,7 +163,8 @@ def get_max_players(mode: GameMode) -> int:
     """
     Get the maximum number of players for a mode.
     """
-    if mode == "2p":
+    # FIX #6: Compare with enum instead of string
+    if mode == GameMode.TWO_PLAYER:
         return 2
     return 4
 
@@ -186,3 +192,16 @@ def cleanup_room(pin: str) -> bool:
         del ROOMS[pin]
         return True
     return False
+
+
+def cleanup_session(username: str) -> None:
+    """
+    Clean up a user session from ONLINE_USERS registry.
+    
+    FIX #9: Remove from online registry on disconnect.
+    """
+    if username in ONLINE_USERS:
+        session_id = ONLINE_USERS[username]
+        del ONLINE_USERS[username]
+        if session_id in USER_SESSIONS:
+            del USER_SESSIONS[session_id]
