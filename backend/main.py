@@ -8,8 +8,7 @@ from fastapi import FastAPI, WebSocket, HTTPException, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-import json
-import secrets
+import logging
 from pathlib import Path
 
 from backend.game import LudoGame, GameMode, GameStatus, PlayerColor, TokenState
@@ -17,10 +16,13 @@ from backend.rooms import (
     ROOMS, ONLINE_USERS, USER_SESSIONS,
     create_session, get_username, suggest_username,
     create_room, get_room, add_player_to_room, remove_player_from_room,
-    is_room_full, can_start_game, cleanup_room
+    is_room_full, can_start_game, cleanup_room, cleanup_session
 )
 
 app = FastAPI(title="Ludox - Multiplayer Ludo Game")
+
+# Logging for better error tracking (FIX #10)
+logger = logging.getLogger(__name__)
 
 # Game engine
 game_engine = LudoGame()
@@ -227,7 +229,6 @@ async def websocket_endpoint(websocket: WebSocket, pin: str):
         return
     
     # Get player info from query params or session
-    # For simplicity, we'll extract session_id from headers/cookies if provided
     query_params = websocket.query_params
     session_id = query_params.get("session_id")
     
@@ -278,9 +279,11 @@ async def websocket_endpoint(websocket: WebSocket, pin: str):
     
     except WebSocketDisconnect:
         pass
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}")
     
     finally:
-        # Clean up
+        # Clean up connections
         if pin in ROOM_CONNECTIONS and session_id in ROOM_CONNECTIONS[pin]:
             del ROOM_CONNECTIONS[pin][session_id]
         
@@ -298,11 +301,16 @@ async def websocket_endpoint(websocket: WebSocket, pin: str):
                     "type": "state_update",
                     "payload": room.to_dict()
                 })
+        
+        # FIX #9: Clean up from ONLINE_USERS registry
+        cleanup_session(username)
 
 
 async def broadcast_to_room(pin: str, message: dict):
     """
     Broadcast a message to all connected players in a room.
+    
+    FIX #10: Catch specific exceptions instead of bare except.
     """
     if pin not in ROOM_CONNECTIONS:
         return
@@ -311,12 +319,15 @@ async def broadcast_to_room(pin: str, message: dict):
     for session_id, ws in ROOM_CONNECTIONS[pin].items():
         try:
             await ws.send_json(message)
-        except:
+        except Exception as e:
+            # Log specific errors
+            logger.debug(f"Failed to send to {session_id}: {e}")
             disconnected.append(session_id)
     
     # Clean up dead connections
     for session_id in disconnected:
-        del ROOM_CONNECTIONS[pin][session_id]
+        if session_id in ROOM_CONNECTIONS[pin]:
+            del ROOM_CONNECTIONS[pin][session_id]
 
 
 async def handle_roll_dice(room, session_id: str, pin: str):
@@ -326,10 +337,13 @@ async def handle_roll_dice(room, session_id: str, pin: str):
     # Verify it's the current player's turn
     current_player_id = room.get_current_player_id()
     if current_player_id != session_id:
-        await ROOM_CONNECTIONS[pin][session_id].send_json({
-            "type": "error",
-            "payload": {"message": "Not your turn"}
-        })
+        try:
+            await ROOM_CONNECTIONS[pin][session_id].send_json({
+                "type": "error",
+                "payload": {"message": "Not your turn"}
+            })
+        except:
+            pass
         return
     
     # Roll dice
@@ -348,6 +362,20 @@ async def handle_roll_dice(room, session_id: str, pin: str):
     # Get legal moves
     legal_moves = game_engine.get_legal_moves(room, session_id, dice_value)
     
+    # FIX #8: Auto-skip if no legal moves exist
+    if not legal_moves:
+        game_engine.next_turn(room)
+        room.dice_value = None
+        await broadcast_to_room(pin, {
+            "type": "turn_changed",
+            "payload": {
+                "current_player_id": room.get_current_player_id(),
+                "consecutive_sixes": room.consecutive_sixes,
+                "message": "No legal moves. Turn passed."
+            }
+        })
+        return
+    
     await broadcast_to_room(pin, {
         "type": "state_update",
         "payload": {
@@ -364,26 +392,35 @@ async def handle_move_token(room, session_id: str, token_id: int, pin: str):
     # Verify it's the current player's turn
     current_player_id = room.get_current_player_id()
     if current_player_id != session_id:
-        await ROOM_CONNECTIONS[pin][session_id].send_json({
-            "type": "error",
-            "payload": {"message": "Not your turn"}
-        })
+        try:
+            await ROOM_CONNECTIONS[pin][session_id].send_json({
+                "type": "error",
+                "payload": {"message": "Not your turn"}
+            })
+        except:
+            pass
         return
     
     if room.dice_value is None:
-        await ROOM_CONNECTIONS[pin][session_id].send_json({
-            "type": "error",
-            "payload": {"message": "No dice roll yet"}
-        })
+        try:
+            await ROOM_CONNECTIONS[pin][session_id].send_json({
+                "type": "error",
+                "payload": {"message": "No dice roll yet"}
+            })
+        except:
+            pass
         return
     
     # Move token
     success = game_engine.move_token(room, session_id, token_id, room.dice_value)
     if not success:
-        await ROOM_CONNECTIONS[pin][session_id].send_json({
-            "type": "error",
-            "payload": {"message": "Illegal move"}
-        })
+        try:
+            await ROOM_CONNECTIONS[pin][session_id].send_json({
+                "type": "error",
+                "payload": {"message": "Illegal move"}
+            })
+        except:
+            pass
         return
     
     # Broadcast state update
@@ -421,18 +458,24 @@ async def handle_start_game(room, session_id: str, pin: str):
     if room.host_id != session_id and len(room.players) > 0:
         first_player = room.players[0]
         if first_player.id != session_id:
-            await ROOM_CONNECTIONS[pin][session_id].send_json({
-                "type": "error",
-                "payload": {"message": "Only host can start game"}
-            })
+            try:
+                await ROOM_CONNECTIONS[pin][session_id].send_json({
+                    "type": "error",
+                    "payload": {"message": "Only host can start game"}
+                })
+            except:
+                pass
             return
     
     # Check if room is full or has enough players
     if not can_start_game(room):
-        await ROOM_CONNECTIONS[pin][session_id].send_json({
-            "type": "error",
-            "payload": {"message": "Not enough players"}
-        })
+        try:
+            await ROOM_CONNECTIONS[pin][session_id].send_json({
+                "type": "error",
+                "payload": {"message": "Not enough players"}
+            })
+        except:
+            pass
         return
     
     # Start game
