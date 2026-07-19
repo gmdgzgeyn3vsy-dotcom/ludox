@@ -17,11 +17,15 @@ const STATE = {
     room: null,
     ws: null,
     soundEnabled: true,
+    wsReconnectAttempts: 0,
+    wsReconnectDelay: 1000,
 };
 
 const CONFIG = {
     API_BASE: window.location.origin,
     WS_BASE: window.location.protocol === 'https:' ? 'wss:' : 'ws:' + '//' + window.location.host,
+    WS_RECONNECT_MAX_ATTEMPTS: 5,
+    WS_RECONNECT_DELAY_MS: 2000,
 };
 
 // ============================================================================
@@ -97,6 +101,8 @@ function connectWebSocket(pin) {
     
     STATE.ws.onopen = () => {
         console.log('WebSocket connected');
+        STATE.wsReconnectAttempts = 0;
+        STATE.wsReconnectDelay = CONFIG.WS_RECONNECT_DELAY_MS;
     };
     
     STATE.ws.onmessage = (event) => {
@@ -110,7 +116,30 @@ function connectWebSocket(pin) {
     
     STATE.ws.onclose = () => {
         console.log('WebSocket disconnected');
+        // FIX #12: Attempt to reconnect
+        attemptWebSocketReconnect(pin);
     };
+}
+
+// FIX #12: WebSocket reconnection with exponential backoff
+function attemptWebSocketReconnect(pin) {
+    if (STATE.wsReconnectAttempts >= CONFIG.WS_RECONNECT_MAX_ATTEMPTS) {
+        console.error('WebSocket reconnection failed after max attempts');
+        alert('Lost connection to game. Please refresh the page.');
+        return;
+    }
+    
+    STATE.wsReconnectAttempts++;
+    console.log(`Attempting WebSocket reconnection (${STATE.wsReconnectAttempts}/${CONFIG.WS_RECONNECT_MAX_ATTEMPTS})...`);
+    
+    setTimeout(() => {
+        if (!STATE.ws || STATE.ws.readyState === WebSocket.CLOSED) {
+            connectWebSocket(pin);
+        }
+    }, STATE.wsReconnectDelay);
+    
+    // Exponential backoff: double delay for next attempt
+    STATE.wsReconnectDelay = Math.min(STATE.wsReconnectDelay * 2, 30000);
 }
 
 function handleWebSocketMessage(message) {
@@ -151,6 +180,8 @@ function handleWebSocketMessage(message) {
 function sendWebSocketMessage(type, payload = {}) {
     if (STATE.ws && STATE.ws.readyState === WebSocket.OPEN) {
         STATE.ws.send(JSON.stringify({ type, payload }));
+    } else {
+        console.warn('WebSocket not ready');
     }
 }
 
